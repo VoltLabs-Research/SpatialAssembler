@@ -1,4 +1,4 @@
-include src/*.h
+include include/*.h
 include src/glb_core.cpp
 include src/python_binding.cpp
 include third_party/meshoptimizer/*.h

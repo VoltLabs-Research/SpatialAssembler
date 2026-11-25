@@ -10,7 +10,7 @@
     "binding.gyp",
     "index.js",
     "index.d.ts",
-    "src/*.h",
+    "include/*.h",
     "src/glb_core.cpp",
     "src/node_binding.cpp",
     "third_party/**/*",

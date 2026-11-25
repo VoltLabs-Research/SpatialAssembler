@@ -12,7 +12,7 @@
         "third_party/meshoptimizer/vfetchoptimizer.cpp"
       ],
       "include_dirs": [
-        "src",
+        "include",
         "third_party/meshoptimizer",
         "third_party/cgltf"
       ],

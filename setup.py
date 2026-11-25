@@ -12,7 +12,7 @@ setup(
         Pybind11Extension(
             'volt_spatial_assembler._spatial_assembler',
             ['src/python_binding.cpp', 'src/glb_core.cpp', *MESHOPTIMIZER],
-            include_dirs=['src', 'third_party/meshoptimizer', 'third_party/cgltf'],
+            include_dirs=['include', 'third_party/meshoptimizer', 'third_party/cgltf'],
             cxx_std=17,
             extra_compile_args=['-O3', '-pthread'],
         ),
