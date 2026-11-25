@@ -15,20 +15,7 @@
 #include "cgltf.h"
 
 namespace glbcore {
-namespace {
-
-constexpr uint32_t GLB_MAGIC = 0x46546C67;
-constexpr uint32_t GLB_CHUNK_JSON = 0x4E4F534A;
-constexpr uint32_t GLB_CHUNK_BIN = 0x004E4942;
-constexpr uint32_t TARGET_VERTICES = 34962;
-constexpr uint32_t TARGET_INDICES = 34963;
-constexpr int VERTEX_CODEC_VERSION = 0;
-constexpr int NORMAL_BITS = 8;
-constexpr size_t QUANTIZED_MAX = 65535;
-
-const char* const EXTENSIONS =
-    R"("extensionsUsed":["EXT_meshopt_compression","KHR_mesh_quantization"],)"
-    R"("extensionsRequired":["EXT_meshopt_compression","KHR_mesh_quantization"],)";
+namespace detail {
 
 void append(std::string& out, const char* format, ...) {
     char buffer[512];
@@ -84,13 +71,6 @@ std::vector<uint8_t> empty_glb() {
     return assemble(R"({"asset":{"version":"2.0","generator":"VOLT"},"scene":0,"scenes":[{}]})", {});
 }
 
-// Uniform grid the positions are rounded to. One step for every axis keeps the node scale
-// uniform, so normals need no correction and the dequantized model is the original geometry.
-struct Grid {
-    double origin[3] = {0, 0, 0};
-    double step = POSITION_STEP;
-};
-
 Grid grid_for(const float* positions, size_t count) {
     double lo[3] = {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
     double hi[3] = {-lo[0], -lo[1], -lo[2]};
@@ -114,7 +94,6 @@ Grid grid_for(const float* positions, size_t count) {
     return grid;
 }
 
-// Positions as u16x4 (w = 0: meshopt needs a 4-byte multiple stride, the accessor reads xyz).
 std::vector<uint16_t> quantize_positions(const float* positions, size_t count, const Grid& grid, uint16_t max[3]) {
     std::vector<uint16_t> out(count * 4, 0);
     max[0] = max[1] = max[2] = 0;
@@ -143,40 +122,32 @@ std::vector<uint8_t> encode_triangles(const std::vector<uint32_t>& indices, size
     return out;
 }
 
-// Buffer 0 is the GLB BIN chunk holding the compressed streams; buffer 1 is the decoded
-// layout the extension fills in, which has no bytes of its own.
-struct Layout {
-    std::vector<uint8_t> bin;
-    size_t decodedSize = 0;
-    std::string views;
+void Layout::add(std::vector<uint8_t> compressed, size_t count, size_t stride, uint32_t target, const char* mode, const char* filter) {
+    pad_to_four(bin, 0);
+    size_t compressedOffset = bin.size();
+    bin.insert(bin.end(), compressed.begin(), compressed.end());
 
-    void add(std::vector<uint8_t> compressed, size_t count, size_t stride, uint32_t target, const char* mode, const char* filter) {
-        pad_to_four(bin, 0);
-        size_t compressedOffset = bin.size();
-        bin.insert(bin.end(), compressed.begin(), compressed.end());
+    decodedSize = (decodedSize + 3) & ~(size_t)3;
+    size_t decodedOffset = decodedSize;
+    decodedSize += count * stride;
 
-        decodedSize = (decodedSize + 3) & ~(size_t)3;
-        size_t decodedOffset = decodedSize;
-        decodedSize += count * stride;
+    if (!views.empty()) views += ",";
+    append(views, R"({"buffer":1,"byteOffset":%zu,"byteLength":%zu,)", decodedOffset, count * stride);
+    if (target == TARGET_VERTICES) append(views, R"("byteStride":%zu,)", stride);
+    append(views,
+        R"("target":%u,"extensions":{"EXT_meshopt_compression":{"buffer":0,"byteOffset":%zu,"byteLength":%zu,"byteStride":%zu,"count":%zu,"mode":"%s")",
+        target, compressedOffset, compressed.size(), stride, count, mode);
+    if (filter) append(views, R"(,"filter":"%s")", filter);
+    views += "}}}";
+}
 
-        if (!views.empty()) views += ",";
-        append(views, R"({"buffer":1,"byteOffset":%zu,"byteLength":%zu,)", decodedOffset, count * stride);
-        if (target == TARGET_VERTICES) append(views, R"("byteStride":%zu,)", stride);
-        append(views,
-            R"("target":%u,"extensions":{"EXT_meshopt_compression":{"buffer":0,"byteOffset":%zu,"byteLength":%zu,"byteStride":%zu,"count":%zu,"mode":"%s")",
-            target, compressedOffset, compressed.size(), stride, count, mode);
-        if (filter) append(views, R"(,"filter":"%s")", filter);
-        views += "}}}";
-    }
-
-    std::string buffers() const {
-        std::string out;
-        append(out,
-            R"("buffers":[{"byteLength":%zu},{"byteLength":%zu,"extensions":{"EXT_meshopt_compression":{"fallback":true}}}])",
-            bin.size(), decodedSize);
-        return out;
-    }
-};
+std::string Layout::buffers() const {
+    std::string out;
+    append(out,
+        R"("buffers":[{"byteLength":%zu},{"byteLength":%zu,"extensions":{"EXT_meshopt_compression":{"fallback":true}}}])",
+        bin.size(), decodedSize);
+    return out;
+}
 
 std::string grid_node(const char* name, const Grid& grid) {
     std::string out;
@@ -194,7 +165,9 @@ std::string position_accessor(size_t count, const uint16_t max[3]) {
     return out;
 }
 
-}  // namespace
+}  // namespace detail
+
+using namespace detail;
 
 void rgba8_from_floats(const float* colors, size_t count, size_t components, uint8_t* rgba) {
     for (size_t i = 0; i < count; i++) {
@@ -321,7 +294,7 @@ std::vector<uint8_t> encode_mesh(
     return assemble(json, layout.bin);
 }
 
-namespace {
+namespace detail {
 
 bool decode_meshopt_views(cgltf_data* gltf, std::string& error) {
     for (cgltf_size i = 0; i < gltf->buffer_views_count; i++) {
@@ -404,7 +377,7 @@ void read_material(const cgltf_material* source, Material& material) {
     material.doubleSided = source->double_sided;
 }
 
-}  // namespace
+}  // namespace detail
 
 bool decode_glb(const uint8_t* data, size_t size, std::vector<Primitive>& out, std::string& error) {
     out.clear();

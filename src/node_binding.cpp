@@ -1,21 +1,13 @@
 // node_binding.cpp - N-API surface of the shared core (glb_core.h, colors.h, smoothing.h).
-#include <node_api.h>
+#include "node_binding.h"
 
 #include <cstring>
 #include <string>
-#include <vector>
 
 #include "colors.h"
-#include "glb_core.h"
 #include "smoothing.h"
 
-namespace {
-
-struct Typed {
-    napi_typedarray_type type = napi_uint8_array;
-    size_t length = 0;
-    void* data = nullptr;
-};
+namespace node_binding {
 
 bool is_nullish(napi_env env, napi_value value) {
     napi_valuetype type;
@@ -53,7 +45,6 @@ napi_value to_typed(napi_env env, const std::vector<T>& values, napi_typedarray_
     return array;
 }
 
-// Colours as RGBA8 (Uint8Array, 4 per item) or floats in [0, 1] (Float32Array, 3 or 4 per item).
 bool read_colors(napi_env env, napi_value value, size_t count, std::vector<uint8_t>& rgba, bool& present) {
     present = false;
     if (is_nullish(env, value)) return true;
@@ -138,7 +129,6 @@ napi_value material_object(napi_env env, const glbcore::Material& material) {
     return object;
 }
 
-// encodePointCloud(positions: Float32Array, colors?: Uint8Array | Float32Array | null): Buffer
 napi_value EncodePointCloud(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2];
@@ -156,7 +146,6 @@ napi_value EncodePointCloud(napi_env env, napi_callback_info info) {
     return to_buffer(env, glbcore::encode_points((const float*)positions.data, count, hasColors ? rgba.data() : nullptr));
 }
 
-// encodeMesh(positions, normals, indices, colors?, material?): Buffer
 napi_value EncodeMesh(napi_env env, napi_callback_info info) {
     size_t argc = 5;
     napi_value args[5];
@@ -187,7 +176,6 @@ napi_value EncodeMesh(napi_env env, napi_callback_info info) {
         hasColors ? rgba.data() : nullptr, wide.data(), wide.size(), material));
 }
 
-// decodeGLB(bytes: Uint8Array): Array<{ mode, positions, normals, colors, indices, material }>
 napi_value DecodeGLB(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1];
@@ -222,7 +210,6 @@ napi_value DecodeGLB(napi_env env, napi_callback_info info) {
     return result;
 }
 
-// colorsByType(types: Uint16Array): Uint8Array (RGBA8)
 napi_value ColorsByType(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1];
@@ -236,7 +223,6 @@ napi_value ColorsByType(napi_env env, napi_callback_info info) {
     return to_typed(env, rgba, napi_uint8_array);
 }
 
-// propertyColors(values: Float32Array, min: number, max: number, gradient: number): Uint8Array (RGBA8)
 napi_value PropertyColors(napi_env env, napi_callback_info info) {
     size_t argc = 4;
     napi_value args[4];
@@ -255,7 +241,6 @@ napi_value PropertyColors(napi_env env, napi_callback_info info) {
     return to_typed(env, rgba, napi_uint8_array);
 }
 
-// taubinSmooth(positions: Float32Array, indices: Uint32Array, iterations: number): void (in place)
 napi_value TaubinSmooth(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3];
@@ -290,6 +275,6 @@ napi_value Init(napi_env env, napi_value exports) {
     return exports;
 }
 
-}  // namespace
+}  // namespace node_binding
 
-NAPI_MODULE(NODE_GYP_MODULE_NAME, Init)
+NAPI_MODULE(NODE_GYP_MODULE_NAME, node_binding::Init)

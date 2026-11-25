@@ -1,23 +1,11 @@
 // python_binding.cpp - pybind11 surface of the shared core, mirroring the Node addon.
-#include <pybind11/pybind11.h>
+#include "python_binding.h"
+
 #include <pybind11/stl.h>
 
-#include <cstdint>
-#include <string>
-#include <vector>
-
 #include "colors.h"
-#include "glb_core.h"
 
-namespace py = pybind11;
-
-namespace {
-
-struct View {
-    const uint8_t* data = nullptr;
-    size_t items = 0;
-    std::string format;
-};
+namespace python_binding {
 
 View view_of(const py::buffer& buffer) {
     py::buffer_info info = buffer.request();
@@ -38,7 +26,6 @@ std::vector<float> floats_of(const py::buffer& buffer, const char* name) {
     return std::vector<float>(data, data + view.items);
 }
 
-// RGBA8 bytes (4 per item) or float32 in [0, 1] (3 or 4 per item); None for no colours.
 bool colors_of(const py::object& colors, size_t count, std::vector<uint8_t>& rgba) {
     if (colors.is_none()) return false;
     View view = view_of(py::cast<py::buffer>(colors));
@@ -145,17 +132,17 @@ py::bytes colors_by_type(py::buffer types) {
     return bytes_of(rgba);
 }
 
-}  // namespace
+}  // namespace python_binding
 
 PYBIND11_MODULE(_spatial_assembler, m) {
     m.doc() = "VOLT glTF encoder/decoder (shared C++ core with the Node addon).";
     m.attr("POSITION_STEP") = glbcore::POSITION_STEP;
-    m.def("encode_point_cloud", &encode_point_cloud, py::arg("positions"), py::arg("colors") = py::none(),
+    m.def("encode_point_cloud", &python_binding::encode_point_cloud, py::arg("positions"), py::arg("colors") = py::none(),
           "Encode a point cloud. positions: float32 xyz; colors: RGBA8 bytes or RGB/RGBA float32, or None.");
-    m.def("encode_mesh", &encode_mesh, py::arg("positions"), py::arg("normals"), py::arg("indices"),
+    m.def("encode_mesh", &python_binding::encode_mesh, py::arg("positions"), py::arg("normals"), py::arg("indices"),
           py::arg("colors") = py::none(), py::arg("material") = py::none(),
           "Encode an indexed triangle mesh.");
-    m.def("decode_glb", &decode_glb, py::arg("data"),
+    m.def("decode_glb", &python_binding::decode_glb, py::arg("data"),
           "Decode the point and triangle primitives of a glTF binary into raw little-endian buffers.");
-    m.def("colors_by_type", &colors_by_type, py::arg("types"), "RGBA8 colours of atom types (uint16).");
+    m.def("colors_by_type", &python_binding::colors_by_type, py::arg("types"), "RGBA8 colours of atom types (uint16).");
 }
